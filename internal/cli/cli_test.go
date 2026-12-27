@@ -9,6 +9,8 @@ import (
 	"testing"
 
 	"github.com/alecthomas/kong"
+
+	"github.com/tassok-wasi/slate/internal/pathx"
 )
 
 func writeCLITree(t *testing.T, root string, files map[string]string) {
@@ -220,10 +222,10 @@ func TestOutputDocPath(t *testing.T) {
 func TestWithin(t *testing.T) {
 	root := t.TempDir()
 	child := filepath.Join(root, "a", "b")
-	if !within(child, root) {
+	if !pathx.Within(child, root) {
 		t.Error("child not within root")
 	}
-	if within(root, child) {
+	if pathx.Within(root, child) {
 		t.Error("root incorrectly within child")
 	}
 }

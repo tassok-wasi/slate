@@ -1,17 +1,6 @@
-# slate — build and development tasks.
-#
-# Cross-compiled binaries are written to build/:
-#   slate-linux-amd64, slate-linux-arm64
-#   slate-windows-amd64.exe, slate-windows-arm64.exe
-#   slate-darwin-amd64, slate-darwin-arm64
-#
-# `make` (or `make all`) builds all six release binaries.
-# `make build` is an alias for `make all`; `make host` builds only the host.
-# Run `make help` for a summary of all targets.
-
 APP        := slate
 BUILD_DIR  := build
-VERSION    ?= dev
+VERSION    ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
 GO         ?= go
 LDFLAGS    := -s -w -X main.version=$(VERSION)
 SOURCE     := ./cmd/slate
@@ -72,7 +61,6 @@ $(BUILD_DIR)/$(APP)-darwin-amd64: $(GO_SOURCES) $(VERSION_STAMP) | build-dir
 $(BUILD_DIR)/$(APP)-darwin-arm64: $(GO_SOURCES) $(VERSION_STAMP) | build-dir
 	GOOS=darwin GOARCH=arm64 CGO_ENABLED=0 $(GO) build -trimpath -ldflags "$(LDFLAGS)" -o $@ $(SOURCE)
 
-# Build for the current host only.
 ## host: Build only the current host platform
 host: | build-dir
 	$(GO) build -trimpath -ldflags "$(LDFLAGS)" -o $(BUILD_DIR)/$(APP)-$(HOST_OS)-$(HOST_ARCH)$(HOST_EXE) $(SOURCE)

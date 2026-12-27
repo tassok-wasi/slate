@@ -2,7 +2,6 @@ package cli
 
 import "fmt"
 
-// ExitError carries a specific process exit code.
 type ExitError struct {
 	Code int
 	Err  error

@@ -1,4 +1,3 @@
-// Command slate scans source trees and writes Markdown documentation.
 package main
 
 import (

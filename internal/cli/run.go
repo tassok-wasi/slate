@@ -7,17 +7,12 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/tassok-wasi/slate/internal/binary"
-	"github.com/tassok-wasi/slate/internal/filter"
-	"github.com/tassok-wasi/slate/internal/generated"
-	"github.com/tassok-wasi/slate/internal/lang"
-	"github.com/tassok-wasi/slate/internal/license"
-	"github.com/tassok-wasi/slate/internal/markdown"
+	"github.com/tassok-wasi/slate/internal/detect"
 	"github.com/tassok-wasi/slate/internal/pathx"
-	"github.com/tassok-wasi/slate/internal/scanner"
+	"github.com/tassok-wasi/slate/internal/render"
+	"github.com/tassok-wasi/slate/internal/scan"
 )
 
-// Run executes the parsed CLI.
 func (c *CLI) Run() error {
 	wd, err := os.Getwd()
 	if err != nil {
@@ -30,7 +25,8 @@ func (c *CLI) Run() error {
 		return err
 	}
 
-	result, err := scanner.Run(cfg.scannerOptions(c, wd, resolver))
+	scanOpts := cfg.scannerOptions(c, wd, resolver)
+	result, err := scan.Run(scanOpts)
 	if err != nil {
 		return err
 	}
@@ -40,7 +36,7 @@ func (c *CLI) Run() error {
 		return err
 	}
 
-	manifestData, err := buildManifest(result, c, cfg.mode, cfg.maxSize, cfg.maxTotal, cfg.exts, cfg.langs, cfg.ignoreFiles)
+	manifestData, err := buildManifest(result, c, cfg.mode, scanOpts)
 	if err != nil {
 		return err
 	}
@@ -58,7 +54,6 @@ func (c *CLI) Run() error {
 	return c.writeFiles(result, cfg, manifestData)
 }
 
-// runConfig holds the resolved inputs for a single Run invocation.
 type runConfig struct {
 	mode           string
 	startAbs       string
@@ -72,39 +67,38 @@ type runConfig struct {
 	manifestStdout bool
 	maxSize        int64
 	maxTotal       int64
-	testMode       filter.TestMode
-	licenseMode    license.Mode
-	generatedMode  generated.Mode
+	testMode       scan.TestMode
+	licenseMode    detect.LicenseMode
+	generatedMode  detect.GeneratedMode
 	exts           []string
 	langs          []string
 }
 
-// resolveRun validates flags and resolves every path Run needs before scanning.
 func (c *CLI) resolveRun(wd string, resolver pathx.Resolver) (*runConfig, error) {
 	cfg := &runConfig{mode: strings.ToLower(defaultString(c.Mode, "consolidated"))}
 
 	var err error
-	if cfg.maxSize, err = binary.ParseSize(defaultString(c.MaxFileSize, "1MiB")); err != nil {
+	if cfg.maxSize, err = detect.ParseSize(defaultString(c.MaxFileSize, "1MiB")); err != nil {
 		return nil, usageError("invalid --max-file-size: %v", err)
 	}
-	if cfg.maxTotal, err = binary.ParseSize(defaultString(c.MaxTotalSize, "0")); err != nil {
+	if cfg.maxTotal, err = detect.ParseSize(defaultString(c.MaxTotalSize, "0")); err != nil {
 		return nil, usageError("invalid --max-total-size: %v", err)
 	}
 	var ok bool
-	if cfg.testMode, ok = filter.ParseTestMode(defaultString(c.Tests, "exclude")); !ok {
+	if cfg.testMode, ok = scan.ParseTestMode(defaultString(c.Tests, "exclude")); !ok {
 		return nil, usageError("invalid --tests value %q", c.Tests)
 	}
-	if cfg.licenseMode, ok = license.ParseMode(defaultString(c.LicenseHeader, "keep")); !ok {
+	if cfg.licenseMode, ok = detect.ParseLicenseMode(defaultString(c.LicenseHeader, "keep")); !ok {
 		return nil, usageError("invalid --license-header value %q", c.LicenseHeader)
 	}
-	if cfg.generatedMode, ok = generated.ParseMode(defaultString(c.Generated, "label")); !ok {
+	if cfg.generatedMode, ok = detect.ParseGeneratedMode(defaultString(c.Generated, "label")); !ok {
 		return nil, usageError("invalid --generated value %q", c.Generated)
 	}
 
 	cfg.exts = splitList(c.Ext)
 	cfg.langs = splitList(c.Lang)
 	for _, value := range cfg.langs {
-		if !lang.Known(value) {
+		if !detect.KnownLanguage(value) {
 			return nil, usageError("unknown language %q in --lang (use a language name or fence id such as go, python, markdown)", value)
 		}
 	}
@@ -129,7 +123,6 @@ func (c *CLI) resolveRun(wd string, resolver pathx.Resolver) (*runConfig, error)
 	return cfg, nil
 }
 
-// resolveOutput resolves the document destination for the selected mode.
 func (c *CLI) resolveOutput(cfg *runConfig, wd string) error {
 	switch cfg.mode {
 	case "consolidated":
@@ -150,7 +143,7 @@ func (c *CLI) resolveOutput(cfg *runConfig, wd string) error {
 			return err
 		}
 		cfg.outputDir = outputDir
-		if _, statErr := os.Stat(cfg.startAbs); statErr == nil && within(cfg.startAbs, outputDir) {
+		if _, statErr := os.Stat(cfg.startAbs); statErr == nil && pathx.Within(cfg.startAbs, outputDir) {
 			return usageError("per-file output directory %q would contain the scan path; choose a directory outside it", outputDir)
 		}
 		cfg.skipDirs = append(cfg.skipDirs, outputDir)
@@ -160,7 +153,6 @@ func (c *CLI) resolveOutput(cfg *runConfig, wd string) error {
 	return nil
 }
 
-// resolvePaths resolves ignore and manifest paths and checks for collisions.
 func (c *CLI) resolvePaths(cfg *runConfig, wd string, resolver pathx.Resolver) error {
 	ignoreFiles, err := resolveIgnoreFiles(c.IgnoreFile, wd, resolver)
 	if err != nil {
@@ -177,23 +169,21 @@ func (c *CLI) resolvePaths(cfg *runConfig, wd string, resolver pathx.Resolver) e
 	if manifestStdout && cfg.toStdout {
 		return usageError("--manifest=- and --output=- cannot both write to stdout")
 	}
-	if cfg.mode == "files" && !manifestStdout && manifestPath != "" && within(manifestPath, cfg.outputDir) {
+	if cfg.mode == "files" && !manifestStdout && manifestPath != "" && pathx.Within(manifestPath, cfg.outputDir) {
 		return usageError("--manifest path %q must be outside the per-file output directory", manifestPath)
 	}
 	if !manifestStdout && manifestPath != "" {
-		if cfg.mode == "consolidated" && !cfg.toStdout && samePath(manifestPath, cfg.outputAbs) {
+		if cfg.mode == "consolidated" && !cfg.toStdout && pathx.SamePath(manifestPath, cfg.outputAbs) {
 			return usageError("--manifest path %q collides with the output document", manifestPath)
 		}
-		// A manifest written on a previous run must not appear as source on
-		// the next run, or --check would immediately report stale output.
+
 		cfg.skipFiles = append(cfg.skipFiles, manifestPath)
 	}
 	return nil
 }
 
-// scannerOptions projects the resolved config onto the scanner's inputs.
-func (cfg *runConfig) scannerOptions(c *CLI, wd string, resolver pathx.Resolver) scanner.Options {
-	return scanner.Options{
+func (cfg *runConfig) scannerOptions(c *CLI, wd string, resolver pathx.Resolver) scan.Options {
+	return scan.Options{
 		Start:         cfg.startAbs,
 		WorkDir:       wd,
 		Depth:         c.Depth,
@@ -221,8 +211,7 @@ func (cfg *runConfig) scannerOptions(c *CLI, wd string, resolver pathx.Resolver)
 	}
 }
 
-// checkFailureModes applies the opt-in non-zero exits.
-func (c *CLI) checkFailureModes(result *scanner.Result) error {
+func (c *CLI) checkFailureModes(result *scan.Result) error {
 	if c.FailOnWarning && len(result.Warnings) > 0 {
 		return fmt.Errorf("%d warning(s); failing because --fail-on-warning was set", len(result.Warnings))
 	}
@@ -232,8 +221,7 @@ func (c *CLI) checkFailureModes(result *scanner.Result) error {
 	return nil
 }
 
-// checkDocumentation reports drift without writing anything.
-func (c *CLI) checkDocumentation(result *scanner.Result, cfg *runConfig) error {
+func (c *CLI) checkDocumentation(result *scan.Result, cfg *runConfig) error {
 	var err error
 	if cfg.mode == "consolidated" {
 		err = checkConsolidated(result, cfg.outputAbs)
@@ -249,9 +237,8 @@ func (c *CLI) checkDocumentation(result *scanner.Result, cfg *runConfig) error {
 	return nil
 }
 
-// writeConsolidated writes the single-document mode and its manifest.
-func (c *CLI) writeConsolidated(result *scanner.Result, cfg *runConfig, manifestData []byte) error {
-	document := markdown.Render(result)
+func (c *CLI) writeConsolidated(result *scan.Result, cfg *runConfig, manifestData []byte) error {
+	document := render.Render(result)
 	if cfg.toStdout {
 		if _, err := fmt.Fprint(os.Stdout, document); err != nil {
 			return err
@@ -272,13 +259,12 @@ func (c *CLI) writeConsolidated(result *scanner.Result, cfg *runConfig, manifest
 	}
 	if !c.Quiet && !cfg.toStdout {
 		fmt.Fprintf(summaryWriter(cfg.manifestStdout), "slate: wrote %d source files (%s, ~%d tokens) to %s\n",
-			len(result.Files), binary.FormatSize(result.TotalSize()), result.EstimatedTokens(), cfg.outputAbs)
+			len(result.Files), detect.FormatSize(result.TotalSize()), result.EstimatedTokens(), cfg.outputAbs)
 	}
 	return nil
 }
 
-// writeFiles writes the per-file mode and its manifest.
-func (c *CLI) writeFiles(result *scanner.Result, cfg *runConfig, manifestData []byte) error {
+func (c *CLI) writeFiles(result *scan.Result, cfg *runConfig, manifestData []byte) error {
 	docs, _, err := renderFileDocs(result, cfg.outputDir)
 	if err != nil {
 		return err
@@ -308,7 +294,7 @@ func (c *CLI) writeFiles(result *scanner.Result, cfg *runConfig, manifestData []
 	}
 	if !c.Quiet {
 		fmt.Fprintf(summaryWriter(cfg.manifestStdout), "slate: wrote %d source files (%s, ~%d tokens) to %s\n",
-			len(result.Files), binary.FormatSize(result.TotalSize()), result.EstimatedTokens(), indexPath)
+			len(result.Files), detect.FormatSize(result.TotalSize()), result.EstimatedTokens(), indexPath)
 	}
 	return nil
 }

@@ -5,11 +5,11 @@ import (
 	"os"
 	"strings"
 
-	"github.com/tassok-wasi/slate/internal/binary"
-	"github.com/tassok-wasi/slate/internal/scanner"
+	"github.com/tassok-wasi/slate/internal/detect"
+	"github.com/tassok-wasi/slate/internal/scan"
 )
 
-func printDryRun(result *scanner.Result, mode, outputAbs, outputDir string, quiet bool) {
+func printDryRun(result *scan.Result, mode, outputAbs, outputDir string, quiet bool) {
 	target := outputAbs
 	if mode == "files" {
 		target = outputDir
@@ -17,7 +17,7 @@ func printDryRun(result *scanner.Result, mode, outputAbs, outputDir string, quie
 		target = "stdout"
 	}
 	fmt.Fprintf(os.Stdout, "slate: would write %d source files (%s, ~%d tokens) to %s\n",
-		len(result.Files), binary.FormatSize(result.TotalSize()), result.EstimatedTokens(), target)
+		len(result.Files), detect.FormatSize(result.TotalSize()), result.EstimatedTokens(), target)
 	if !quiet {
 		for _, f := range result.Files {
 			fmt.Fprintf(os.Stdout, "  %s\n", f.RelPath)
@@ -28,19 +28,19 @@ func printDryRun(result *scanner.Result, mode, outputAbs, outputDir string, quie
 	}
 }
 
-func skipSummary(result *scanner.Result) string {
+func skipSummary(result *scan.Result) string {
 	counts := result.CountByReason()
-	labels := map[scanner.SkipReason]string{
-		scanner.SkipBinary:     "binary",
-		scanner.SkipTooLarge:   "oversized",
-		scanner.SkipUnreadable: "unreadable",
-		scanner.SkipGenerated:  "generated",
-		scanner.SkipBudget:     "budget limit",
-		scanner.SkipOutput:     "slate output",
+	labels := map[scan.SkipReason]string{
+		scan.SkipBinary:     "binary",
+		scan.SkipTooLarge:   "oversized",
+		scan.SkipUnreadable: "unreadable",
+		scan.SkipGenerated:  "generated",
+		scan.SkipBudget:     "budget limit",
+		scan.SkipOutput:     "slate output",
 	}
-	order := []scanner.SkipReason{
-		scanner.SkipBinary, scanner.SkipTooLarge, scanner.SkipUnreadable,
-		scanner.SkipGenerated, scanner.SkipBudget, scanner.SkipOutput,
+	order := []scan.SkipReason{
+		scan.SkipBinary, scan.SkipTooLarge, scan.SkipUnreadable,
+		scan.SkipGenerated, scan.SkipBudget, scan.SkipOutput,
 	}
 	var parts []string
 	for _, reason := range order {

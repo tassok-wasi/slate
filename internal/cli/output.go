@@ -8,31 +8,31 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/tassok-wasi/slate/internal/markdown"
 	"github.com/tassok-wasi/slate/internal/pathx"
-	"github.com/tassok-wasi/slate/internal/scanner"
+	"github.com/tassok-wasi/slate/internal/render"
+	"github.com/tassok-wasi/slate/internal/scan"
 )
 
-func renderFileDocs(result *scanner.Result, outputDir string) (map[string]string, []markdown.IndexLink, error) {
+func renderFileDocs(result *scan.Result, outputDir string) (map[string]string, []render.IndexLink, error) {
 	docs := make(map[string]string, len(result.Files)+1)
-	links := make([]markdown.IndexLink, 0, len(result.Files))
+	links := make([]render.IndexLink, 0, len(result.Files))
 	seen := make(map[string]string, len(result.Files)+1)
 	for _, file := range result.Files {
 		docRel := outputDocPath(file.RelPath)
 		target := filepath.Join(outputDir, filepath.FromSlash(docRel))
-		if !within(target, outputDir) {
+		if !pathx.Within(target, outputDir) {
 			return nil, nil, fmt.Errorf("refusing to write %q outside output directory", target)
 		}
-		key := pathKey(target)
+		key := pathx.PathKey(target)
 		if previous, ok := seen[key]; ok && previous != target {
 			return nil, nil, fmt.Errorf("per-file output collision between %q and %q (paths differ only by case on a case-insensitive filesystem)", previous, target)
 		}
 		seen[key] = target
-		docs[target] = markdown.RenderFile(result, file)
-		links = append(links, markdown.IndexLink{Source: file.RelPath, Doc: docRel})
+		docs[target] = render.RenderFile(result, file)
+		links = append(links, render.IndexLink{Source: file.RelPath, Doc: docRel})
 	}
 	indexPath := filepath.Join(outputDir, "index.md")
-	docs[indexPath] = markdown.RenderIndex(result, links)
+	docs[indexPath] = render.RenderIndex(result, links)
 	return docs, links, nil
 }
 

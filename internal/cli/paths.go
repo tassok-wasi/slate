@@ -2,23 +2,10 @@ package cli
 
 import (
 	"path/filepath"
-	"runtime"
 	"strings"
 
 	"github.com/tassok-wasi/slate/internal/pathx"
 )
-
-func samePath(a, b string) bool {
-	return pathKey(a) == pathKey(b)
-}
-
-func pathKey(p string) string {
-	p = filepath.Clean(p)
-	if runtime.GOOS == "windows" || runtime.GOOS == "darwin" {
-		return strings.ToLower(p)
-	}
-	return p
-}
 
 func resolveIgnoreFiles(specs []string, wd string, resolver pathx.Resolver) ([]string, error) {
 	out := make([]string, 0, len(specs))
@@ -60,14 +47,6 @@ func absFrom(wd, p string) (string, error) {
 		return filepath.Clean(p), nil
 	}
 	return filepath.Abs(filepath.Join(wd, p))
-}
-
-func within(p, ancestor string) bool {
-	rel, err := filepath.Rel(ancestor, p)
-	if err != nil {
-		return false
-	}
-	return rel == "." || (rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)))
 }
 
 func defaultString(value, fallback string) string {

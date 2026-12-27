@@ -1,7 +1,3 @@
-// Package pathx provides a small, testable abstraction over host path
-// handling. The native resolver is used by the CLI, while the pure *For
-// helpers make it possible to test POSIX and Windows path semantics on any
-// host operating system.
 package pathx
 
 import (
@@ -14,13 +10,8 @@ import (
 	"strings"
 )
 
-// ErrNoHome is returned when a path starts with "~" but no home directory is
-// available.
 var ErrNoHome = errors.New("cannot expand ~: home directory is not available")
 
-// Resolver is the path abstraction used by slate. All methods that return
-// paths intended for display (Rel, ToSlash) use forward slashes so generated
-// Markdown is portable across operating systems.
 type Resolver interface {
 	Expand(path string) (string, error)
 	Abs(path string) (string, error)
@@ -36,21 +27,16 @@ type Resolver interface {
 	Style() string
 }
 
-// OSResolver resolves paths for a particular operating system. It is safe for
-// concurrent read-only use.
 type OSResolver struct {
 	GOOS   string
 	Home   string
 	Getenv func(string) string
 }
 
-// New returns a resolver for the host operating system.
 func New() *OSResolver {
 	return NewFor(runtime.GOOS, defaultHome(runtime.GOOS), os.Getenv)
 }
 
-// NewFor returns a resolver with explicit platform settings. It is primarily
-// useful in tests that exercise Windows and POSIX semantics.
 func NewFor(goos, home string, getenv func(string) string) *OSResolver {
 	if goos == "" {
 		goos = runtime.GOOS
@@ -64,13 +50,10 @@ func NewFor(goos, home string, getenv func(string) string) *OSResolver {
 	return &OSResolver{GOOS: goos, Home: home, Getenv: getenv}
 }
 
-// Expand expands a leading ~, ~/ (or ~\), and $VAR, ${VAR}, and on Windows
-// %VAR% environment variables. It does not make the path absolute.
 func (r *OSResolver) Expand(p string) (string, error) {
 	return ExpandFor(p, r.GOOS, r.Home, r.Getenv)
 }
 
-// Abs expands p and converts it to an absolute native path.
 func (r *OSResolver) Abs(p string) (string, error) {
 	expanded, err := r.Expand(p)
 	if err != nil {
@@ -86,18 +69,14 @@ func (r *OSResolver) Abs(p string) (string, error) {
 	return filepath.Clean(expanded), nil
 }
 
-// Rel returns target relative to base using forward slashes.
 func (r *OSResolver) Rel(base, target string) (string, error) {
 	return RelFor(base, target, r.GOOS)
 }
 
-// Clean returns a cleaned path in the resolver's platform form.
 func (r *OSResolver) Clean(p string) string { return CleanFor(p, r.GOOS) }
 
-// ToSlash converts separators to forward slashes for display.
 func (r *OSResolver) ToSlash(p string) string { return Slash(p) }
 
-// FromSlash converts forward slashes to the resolver platform's separators.
 func (r *OSResolver) FromSlash(p string) string {
 	if IsWindows(r.GOOS) {
 		return strings.ReplaceAll(p, "/", `\`)
@@ -105,17 +84,12 @@ func (r *OSResolver) FromSlash(p string) string {
 	return p
 }
 
-// Join joins path elements using the resolver's platform.
 func (r *OSResolver) Join(elem ...string) string { return JoinFor(r.GOOS, elem...) }
 
-// IsAbs reports whether p is absolute for the resolver's platform.
 func (r *OSResolver) IsAbs(p string) bool { return IsAbsFor(p, r.GOOS) }
 
-// Base returns the final element of a path.
 func (r *OSResolver) Base(p string) string { return path.Base(Slash(p)) }
 
-// Dir returns all but the final element of a path, in the resolver's
-// platform form.
 func (r *OSResolver) Dir(p string) string {
 	if IsWindows(r.GOOS) {
 		cleaned := CleanFor(p, r.GOOS)
@@ -131,7 +105,6 @@ func (r *OSResolver) Dir(p string) string {
 	return path.Dir(p)
 }
 
-// Separator returns the platform's path separator as a string.
 func (r *OSResolver) Separator() string {
 	if IsWindows(r.GOOS) {
 		return `\`
@@ -139,7 +112,6 @@ func (r *OSResolver) Separator() string {
 	return "/"
 }
 
-// Style returns the canonical platform name used by the resolver.
 func (r *OSResolver) Style() string {
 	if IsWindows(r.GOOS) {
 		return "windows"
@@ -147,17 +119,12 @@ func (r *OSResolver) Style() string {
 	return "posix"
 }
 
-// IsWindows reports whether a GOOS value represents Windows.
 func IsWindows(goos string) bool { return strings.EqualFold(goos, "windows") }
 
-// Slash converts both POSIX and Windows separators to forward slashes. Unlike
-// filepath.ToSlash it also converts backslashes on POSIX hosts, which is what
-// generated Markdown and .gitignore matching require.
 func Slash(p string) string {
 	return strings.ReplaceAll(p, `\`, "/")
 }
 
-// ExpandFor is the platform-explicit implementation behind Resolver.Expand.
 func ExpandFor(p, goos, home string, getenv func(string) string) (string, error) {
 	if getenv == nil {
 		getenv = os.Getenv
@@ -178,8 +145,6 @@ func ExpandFor(p, goos, home string, getenv func(string) string) (string, error)
 	return CleanFor(p, goos), nil
 }
 
-// CleanFor cleans a path according to the supplied GOOS semantics. It returns
-// the path using that platform's native separators.
 func CleanFor(p, goos string) string {
 	if p == "" {
 		return "."
@@ -190,7 +155,6 @@ func CleanFor(p, goos string) string {
 	return cleanWindows(p)
 }
 
-// IsAbsFor reports whether p is absolute according to goos.
 func IsAbsFor(p, goos string) bool {
 	if !IsWindows(goos) {
 		return strings.HasPrefix(p, "/")
@@ -198,9 +162,6 @@ func IsAbsFor(p, goos string) bool {
 	return isWindowsAbs(p)
 }
 
-// RelFor returns target relative to base using forward slashes, using goos
-// semantics. It returns an error when the paths have different Windows
-// volumes.
 func RelFor(base, target, goos string) (string, error) {
 	b := cleanForRel(base, goos)
 	t := cleanForRel(target, goos)
@@ -219,8 +180,6 @@ func RelFor(base, target, goos string) (string, error) {
 	return Slash(rel), nil
 }
 
-// JoinFor joins path elements according to goos and returns native
-// separators.
 func JoinFor(goos string, elem ...string) string {
 	if len(elem) == 0 {
 		return ""
@@ -395,4 +354,24 @@ func defaultHome(goos string) string {
 		}
 	}
 	return os.Getenv("HOME")
+}
+
+func Within(p, ancestor string) bool {
+	rel, err := filepath.Rel(ancestor, p)
+	if err != nil {
+		return false
+	}
+	return rel == "." || (rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)))
+}
+
+func PathKey(p string) string {
+	p = filepath.Clean(p)
+	if runtime.GOOS == "windows" || runtime.GOOS == "darwin" {
+		return strings.ToLower(p)
+	}
+	return p
+}
+
+func SamePath(a, b string) bool {
+	return PathKey(a) == PathKey(b)
 }
